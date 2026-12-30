@@ -1,0 +1,36 @@
+import { describe, expect, it, beforeEach, vi } from 'vitest'
+import { render, screen, fireEvent, act } from '@testing-library/react'
+import App from '../App'
+import { useGame } from '../store/gameStore'
+
+beforeEach(() => {
+  useGame.getState().restart()
+  vi.stubGlobal('requestAnimationFrame', () => 0)
+  vi.stubGlobal('cancelAnimationFrame', () => {})
+})
+
+describe('App', () => {
+  it('renders board and hud', () => {
+    render(<App />)
+    expect(screen.getByText(/Уровень/)).toBeTruthy()
+    expect(screen.getAllByRole('button').length).toBeGreaterThan(0)
+  })
+
+  it('rotates tile on click', () => {
+    render(<App />)
+    const before = useGame.getState().game.tiles[3].rot
+    fireEvent.pointerDown(screen.getByLabelText('cell 0,1'), { clientX: 10, clientY: 10, pointerId: 1 })
+    fireEvent.pointerUp(screen.getByLabelText('cell 0,1'), { clientX: 10, clientY: 10, pointerId: 1 })
+    expect(useGame.getState().game.tiles[3].rot).toBe((before + 1) % 4)
+  })
+
+  it('shows loss screen and restarts', () => {
+    render(<App />)
+    act(() => {
+      useGame.setState({ game: { ...useGame.getState().game, status: 'lost' } })
+    })
+    expect(screen.getByText('Затоплено!')).toBeTruthy()
+    fireEvent.click(screen.getByText('Начать заново'))
+    expect(useGame.getState().game.status).toBe('playing')
+  })
+})

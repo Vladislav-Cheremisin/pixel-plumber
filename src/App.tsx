@@ -1,121 +1,90 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useEffect } from 'react'
+import { LEVELS } from './game/logic'
+import { useGame } from './store/gameStore'
+import { Board } from './ui/Board'
 import './App.css'
 
 function App() {
-  const [count, setCount] = useState(0)
+  const game = useGame((s) => s.game)
+  const levelIndex = useGame((s) => s.levelIndex)
+  const advance = useGame((s) => s.advance)
+  const restart = useGame((s) => s.restart)
+  const nextLevel = useGame((s) => s.nextLevel)
+
+  useEffect(() => {
+    let raf = 0
+    let last = performance.now()
+    const loop = (now: number) => {
+      const dt = Math.min(0.25, (now - last) / 1000)
+      last = now
+      advance(dt)
+      raf = requestAnimationFrame(loop)
+    }
+    raf = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(raf)
+  }, [advance])
+
+  const isLast = levelIndex >= LEVELS.length - 1
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
+    <main className="game">
+      <header className="hud">
+        <div className="hud-item">
+          <span className="hud-label">Уровень</span>
+          <span className="hud-value">
+            {levelIndex + 1}/{LEVELS.length}
+          </span>
         </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
+        <div className="hud-item">
+          <span className="hud-label">Время</span>
+          <span className={'hud-value' + (game.timeLeft < 10 ? ' danger' : '')}>
+            {Math.ceil(game.timeLeft)}
+          </span>
         </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
+        <div className="hud-item">
+          <span className="hud-label">Ходы</span>
+          <span className="hud-value">{game.moves}</span>
+        </div>
+      </header>
+
+      <div className="stage">
+        <Board />
+        {game.status !== 'playing' && (
+          <div className={'overlay ' + game.status} role="dialog" aria-live="polite">
+            {game.status === 'won' ? (
+              <>
+                <h2>Труба проложена!</h2>
+                <p>Уровень {levelIndex + 1} пройден за {game.moves} ходов.</p>
+                {isLast ? (
+                  <button type="button" className="btn primary" onClick={restart}>
+                    Играть снова
+                  </button>
+                ) : (
+                  <button type="button" className="btn primary" onClick={nextLevel}>
+                    Следующий уровень
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <h2>Затоплено!</h2>
+                <p>Вода не дошла до слива вовремя.</p>
+                <button type="button" className="btn primary" onClick={restart}>
+                  Начать заново
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      <section className="help">
+        <p>
+          Свайп по плитке (клик на ПК) — повернуть трубу. Сведи кран к сливу без
+          протечек, пока вода не затопила сантехника.
+        </p>
       </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+    </main>
   )
 }
 
