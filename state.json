@@ -1,5 +1,5 @@
 {
-  "cycleDay": 0,
+  "cycleDay": 1,
   "cycleDaysTotal": 7,
   "cycleComplete": false,
   "repo": "pixel-plumber",
@@ -16,12 +16,19 @@
     "Финальная полировка: звуки, тряска на затопление, экран статистики"
   ],
   "createdAt": "2026-12-30",
-  "lastRunDate": "",
+  "lastRunDate": "2026-12-30",
   "attempts": {
     "date": "2026-12-30",
     "count": 1
   },
-  "reportSent": false,
+  "reportSent": true,
   "pendingReport": "",
-  "history": []
+  "history": [
+    {
+      "date": "2026-12-30",
+      "cycleDay": 1,
+      "status": "ok",
+      "commits": 2
+    }
+  ]
 }
