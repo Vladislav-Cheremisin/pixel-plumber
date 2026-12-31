@@ -24,6 +24,15 @@ describe('App', () => {
     expect(useGame.getState().game.tiles[3].rot).toBe((before + 1) % 4)
   })
 
+  it('rotates tile on swipe', () => {
+    render(<App />)
+    const cell = screen.getByLabelText('cell 0,1')
+    const before = useGame.getState().game.tiles[3].rot
+    fireEvent.pointerDown(cell, { clientX: 100, clientY: 100, pointerId: 1 })
+    fireEvent.pointerUp(cell, { clientX: 40, clientY: 100, pointerId: 1 })
+    expect(useGame.getState().game.tiles[3].rot).toBe((before + 3) % 4)
+  })
+
   it('shows loss screen and restarts', () => {
     render(<App />)
     act(() => {

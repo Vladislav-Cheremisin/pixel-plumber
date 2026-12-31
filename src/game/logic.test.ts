@@ -7,6 +7,7 @@ import {
   createLevelState,
   isWin,
   rotateTileAt,
+  swipeSteps,
   tick,
 } from './logic'
 
@@ -27,6 +28,15 @@ describe('pipe connections', () => {
     expect(connections({ kind: 'straight', rot: 0, fixed: false })).toEqual(['N', 'S'])
     expect(connections({ kind: 'straight', rot: 1, fixed: false })).toEqual(['E', 'W'])
     expect(connections({ kind: 'elbow', rot: 1, fixed: false })).toEqual(['E', 'S'])
+  })
+})
+
+describe('swipe mapping', () => {
+  it('maps drag direction to quarter turns', () => {
+    expect(swipeSteps(40, 5)).toBe(1)
+    expect(swipeSteps(5, 40)).toBe(1)
+    expect(swipeSteps(-40, 0)).toBe(3)
+    expect(swipeSteps(0, -40)).toBe(3)
   })
 })
 
@@ -72,6 +82,21 @@ describe('level flow', () => {
   it('loses when time runs out', () => {
     const state = createLevelState(LEVELS[0], 0.5)
     expect(tick(state, 1).status).toBe('lost')
+  })
+
+  it('rotates by swipe steps', () => {
+    let state = createLevelState(LEVELS[0], TIME_LIMIT)
+    const before = state.tiles[3].rot
+    state = rotateTileAt(state, 0, 1, 3)
+    expect(state.tiles[3].rot).toBe((before + 3) % 4)
+    expect(state.moves).toBe(1)
+    expect(rotateTileAt(state, 0, 1, 4).tiles[3].rot).toBe(state.tiles[3].rot)
+  })
+
+  it('has a 5x5 level', () => {
+    const level = LEVELS.find((l) => l.cols === 5 && l.rows === 5)
+    expect(level).toBeDefined()
+    expect(createLevelState(level!, TIME_LIMIT).tiles).toHaveLength(25)
   })
 
   it('does not rotate fixed tiles', () => {
