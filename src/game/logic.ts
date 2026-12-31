@@ -97,14 +97,29 @@ export function canRotate(tile: Tile): boolean {
   return !tile.fixed && (tile.kind === 'straight' || tile.kind === 'elbow')
 }
 
-export function rotateTileAt(state: GameState, x: number, y: number): GameState {
+export function rotateTileAt(
+  state: GameState,
+  x: number,
+  y: number,
+  steps = 1,
+): GameState {
   if (state.status !== 'playing') return state
   const i = idx(state.level, x, y)
   const tile = state.tiles[i]
   if (!tile || !canRotate(tile)) return state
+  const delta = ((steps % 4) + 4) % 4
+  if (delta === 0) return state
   const tiles = state.tiles.slice()
-  tiles[i] = { ...tile, rot: (tile.rot + 1) % 4 }
+  tiles[i] = { ...tile, rot: (tile.rot + delta) % 4 }
   return { ...state, tiles, moves: state.moves + 1 }
+}
+
+/** Turns a swipe drag (dx, dy) into whole quarter-turns: right/down = 1, left/up = 3. */
+export function swipeSteps(dx: number, dy: number): number {
+  const cw =
+    (dx > 0 && Math.abs(dx) > Math.abs(dy)) ||
+    (dy > 0 && Math.abs(dy) >= Math.abs(dx))
+  return cw ? 1 : 3
 }
 
 export interface FlowResult {
@@ -240,6 +255,26 @@ export const LEVELS: LevelDef[] = [
       '2,3': { kind: 'elbow', rot: 3, fixed: false },
       '3,3': { kind: 'straight', rot: 1, fixed: false },
       '4,3': { kind: 'drain', rot: SOURCE_ROT.W, fixed: true },
+    },
+  },
+  {
+    id: 4,
+    name: 'Разводка',
+    cols: 5,
+    rows: 5,
+    source: { x: 0, y: 0 },
+    drain: { x: 4, y: 4 },
+    plumber: { x: 2, y: 4 },
+    tiles: {
+      '0,0': { kind: 'source', rot: SOURCE_ROT.S, fixed: true },
+      '0,1': { kind: 'straight', rot: 0, fixed: false },
+      '0,2': { kind: 'elbow', rot: 0, fixed: false },
+      '1,2': { kind: 'straight', rot: 1, fixed: false },
+      '2,2': { kind: 'elbow', rot: 1, fixed: false },
+      '2,3': { kind: 'straight', rot: 0, fixed: false },
+      '2,4': { kind: 'elbow', rot: 3, fixed: false },
+      '3,4': { kind: 'straight', rot: 1, fixed: false },
+      '4,4': { kind: 'drain', rot: SOURCE_ROT.W, fixed: true },
     },
   },
 ]

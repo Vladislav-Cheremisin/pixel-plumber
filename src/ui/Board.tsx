@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { connections, computeFlow, type Tile } from '../game/logic'
+import { connections, computeFlow, swipeSteps, type Tile } from '../game/logic'
 import { useGame } from '../store/gameStore'
 
 const COLORS: Record<string, string> = {
@@ -111,10 +111,7 @@ export function Board() {
           rotate(x, y)
           return
         }
-        const cw =
-          (dx > 0 && Math.abs(dx) > Math.abs(dy)) || (dy > 0 && Math.abs(dy) >= Math.abs(dx))
-        const rotations = cw ? 1 : 3
-        for (let i = 0; i < rotations; i++) rotate(x, y)
+        rotate(x, y, swipeSteps(dx, dy))
       }}
       onPointerCancel={() => {
         startRef.current = null
