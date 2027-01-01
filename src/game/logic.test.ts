@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
+  FLOW_SPEED,
   LEVELS,
   TIME_LIMIT,
   computeFlow,
   connections,
   createLevelState,
+  flowProgress,
+  flowTravel,
   isWin,
+  pipePath,
   rotateTileAt,
   swipeSteps,
   tick,
+  wetAt,
 } from './logic'
 
 function forceRot(
@@ -103,5 +108,62 @@ describe('level flow', () => {
     const state = createLevelState(LEVELS[0], TIME_LIMIT)
     const next = rotateTileAt(state, 0, 0)
     expect(next).toBe(state)
+  })
+})
+
+describe('water flow animation', () => {
+  function solvedLevel0() {
+    let state = createLevelState(LEVELS[0], TIME_LIMIT)
+    state = forceRot(state, 0, 1, 0)
+    state = forceRot(state, 1, 1, 1)
+    state = forceRot(state, 2, 1, 2)
+    return state
+  }
+
+  it('tracks water distance from the source', () => {
+    const flow = computeFlow(solvedLevel0())
+    expect(flow.drainDistance).toBe(4)
+    expect(flow.distance[0]).toBe(0)
+    expect(flow.distance[8]).toBe(4)
+  })
+
+  it('fills cells progressively along the path', () => {
+    const state = solvedLevel0()
+    const flow = computeFlow(state)
+    expect(wetAt(state, flow, 3)).toBe(false)
+    const later = { ...state, startedAt: 1 / FLOW_SPEED }
+    expect(wetAt(later, flow, 3)).toBe(true)
+    expect(wetAt(later, flow, 8)).toBe(false)
+  })
+
+  it('reports flow progress from 0 to 1', () => {
+    const state = solvedLevel0()
+    const flow = computeFlow(state)
+    expect(flowTravel(state, flow)).toBeGreaterThan(0)
+    expect(flowProgress(state, flow)).toBe(0)
+    const half = { ...state, startedAt: flowTravel(state, flow) / 2 }
+    expect(flowProgress(half, flow)).toBeCloseTo(0.5)
+    const done = { ...state, startedAt: flowTravel(state, flow) * 2 }
+    expect(flowProgress(done, flow)).toBe(1)
+  })
+
+  it('wins once the water reaches the drain', () => {
+    const state = solvedLevel0()
+    expect(computeFlow(state).reachedDrain).toBe(true)
+    expect(isWin(state, computeFlow(state))).toBe(true)
+    expect(tick(state, 0.016).status).toBe('won')
+  })
+
+  it('shows no water before the pipe is solved', () => {
+    const state = createLevelState(LEVELS[0], TIME_LIMIT)
+    const flow = computeFlow(state)
+    expect(flow.reachedDrain).toBe(false)
+    expect(flowProgress(state, flow)).toBe(0)
+  })
+
+  it('builds pipe paths for straights and elbows', () => {
+    expect(pipePath({ kind: 'straight', rot: 0, fixed: false })).toBe('M50 0L50 100')
+    expect(pipePath({ kind: 'elbow', rot: 0, fixed: false })).toBe('M50 0Q50 50 100 50')
+    expect(pipePath({ kind: 'empty', rot: 0, fixed: true })).toBe('')
   })
 })
