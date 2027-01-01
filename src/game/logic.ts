@@ -70,6 +70,29 @@ export function idx(level: Pick<LevelDef, 'cols'>, x: number, y: number): number
   return y * level.cols + x
 }
 
+const EDGE: Record<Dir, [number, number]> = {
+  N: [50, 0],
+  E: [100, 50],
+  S: [50, 100],
+  W: [0, 50],
+}
+
+export function edgeOf(dir: Dir): [number, number] {
+  return EDGE[dir]
+}
+
+/** SVG path of the pipe channel inside a 100x100 cell. */
+export function pipePath(tile: Tile): string {
+  const dirs = connections(tile).slice(0, 2)
+  if (dirs.length === 0) return ''
+  const [a, b] = dirs
+  const [ax, ay] = EDGE[a]
+  if (!b) return `M50 50L${ax} ${ay}`
+  const [bx, by] = EDGE[b]
+  if (tile.kind === 'straight') return `M${ax} ${ay}L${bx} ${by}`
+  return `M${ax} ${ay}Q50 50 ${bx} ${by}`
+}
+
 export function hasConnection(tile: Tile, dir: Dir): boolean {
   return connections(tile).includes(dir)
 }
@@ -127,17 +150,24 @@ export interface FlowResult {
   reachedDrain: boolean
   leaks: number
   leakedAt: number[]
+  /** Water travel distance (in tiles) from the source to each wet cell. */
+  distance: number[]
+  /** Distance at which the water reaches the drain, or Infinity if it never does. */
+  drainDistance: number
 }
 
 export function computeFlow(state: GameState): FlowResult {
   const { level, tiles } = state
   const wet = new Array<boolean>(tiles.length).fill(false)
+  const distance = new Array<number>(tiles.length).fill(Infinity)
   const leakedAt: number[] = []
   const start = idx(level, level.source.x, level.source.y)
   const queue: number[] = [start]
   wet[start] = true
+  distance[start] = 0
   let leaks = 0
   let reachedDrain = false
+  let drainDistance = Infinity
 
   while (queue.length) {
     const cur = queue.shift()!
@@ -146,6 +176,7 @@ export function computeFlow(state: GameState): FlowResult {
     const tile = tiles[cur]
     if (tile.kind === 'drain') {
       reachedDrain = true
+      drainDistance = Math.min(drainDistance, distance[cur])
       continue
     }
     let matched = 0
@@ -160,6 +191,7 @@ export function computeFlow(state: GameState): FlowResult {
         matched++
         if (!wet[ni]) {
           wet[ni] = true
+          distance[ni] = distance[cur] + 1
           queue.push(ni)
         }
       } else {
@@ -172,7 +204,7 @@ export function computeFlow(state: GameState): FlowResult {
       leakedAt.push(cur)
     }
   }
-  return { wet, reachedDrain, leaks, leakedAt }
+  return { wet, reachedDrain, leaks, leakedAt, distance, drainDistance }
 }
 
 export function floodOnPlumber(flow: FlowResult, state: GameState): boolean {
@@ -190,16 +222,41 @@ export function leakRate(state: GameState, flow = computeFlow(state)): number {
   return flow.wet.some(Boolean) ? flow.leaks : 0
 }
 
+export const FLOW_SPEED = 1
+
+export function flowTravel(state: GameState, flow = computeFlow(state)): number {
+  return state.moves > 0 && isWin(state, flow)
+    ? Math.max(flow.drainDistance, 1) / FLOW_SPEED
+    : 0
+}
+
+/** Seconds the water needs to travel the whole solved path. */
+export function flowDuration(state: GameState, flow = computeFlow(state)): number {
+  return flowTravel(state, flow)
+}
+
+/** 0..1 animation progress of the water front along the solved path. */
+export function flowProgress(state: GameState, flow = computeFlow(state)): number {
+  const travel = flowTravel(state, flow)
+  if (travel <= 0) return 0
+  return Math.min(1, state.startedAt / travel)
+}
+
+export function wetAt(state: GameState, flow: FlowResult, i: number): boolean {
+  if (!flow.wet[i]) return false
+  if (flow.distance[i] === Infinity) return false
+  return flow.distance[i] <= state.startedAt * FLOW_SPEED
+}
+
 export function tick(state: GameState, dt: number): GameState {
   if (state.status !== 'playing') return state
   const flow = computeFlow(state)
-  if (isWin(state, flow) && state.moves > 0) return { ...state, status: 'won' }
   const timeLeft = Math.max(0, state.timeLeft - dt)
-  const next = { ...state, timeLeft }
+  const startedAt = state.startedAt + dt
+  const next = { ...state, timeLeft, startedAt }
   if (timeLeft <= 0) return { ...next, status: 'lost' }
-  if (floodOnPlumber(flow, next)) {
-    return { ...next, status: 'lost' }
-  }
+  if (floodOnPlumber(flow, next)) return { ...next, status: 'lost' }
+  if (isWin(state, flow) && state.moves > 0) return { ...next, status: 'won' }
   return next
 }
 
