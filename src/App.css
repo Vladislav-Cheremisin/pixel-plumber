@@ -180,3 +180,13 @@ body {
     display: none;
   }
 }
+
+.flow {
+  animation: flow-move 0.7s linear infinite;
+}
+
+@keyframes flow-move {
+  to {
+    stroke-dashoffset: -18;
+  }
+}

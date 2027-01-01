@@ -1,5 +1,14 @@
 import { useRef } from 'react'
-import { connections, computeFlow, swipeSteps, type Tile } from '../game/logic'
+import {
+  computeFlow,
+  connections,
+  flowProgress,
+  flowTravel,
+  pipePath,
+  swipeSteps,
+  wetAt,
+  type Tile,
+} from '../game/logic'
 import { useGame } from '../store/gameStore'
 
 const COLORS: Record<string, string> = {
@@ -16,45 +25,58 @@ export function PipeCell({
   leaking,
   isSource,
   isDrain,
+  reveal,
 }: {
   tile: Tile
   wet: boolean
   leaking: boolean
   isSource: boolean
   isDrain: boolean
+  reveal?: number
 }) {
   const cx = 50
   const cy = 50
   const dirs = connections(tile)
   const fill = COLORS[tile.kind] ?? '#1c1a24'
   const pipeColor = wet ? (leaking ? '#ff5555' : '#4ab8ff') : '#8b8fa3'
+  const path = pipePath(tile)
+  const hidden = reveal !== undefined && reveal < 1
 
   return (
     <svg viewBox="0 0 100 100" className="tile-svg" aria-hidden="true">
       <rect x="2" y="2" width="96" height="96" rx="8" fill={fill} stroke="#0d0c12" strokeWidth="3" />
       {dirs.length > 0 && (
         <g>
-          {dirs.map((d) => {
-            let ex = cx
-            let ey = cy
-            if (d === 'N') ey = 0
-            if (d === 'S') ey = 100
-            if (d === 'E') ex = 100
-            if (d === 'W') ex = 0
-            return (
-              <line
-                key={d}
-                x1={cx}
-                y1={cy}
-                x2={ex}
-                y2={ey}
-                stroke={pipeColor}
-                strokeWidth="26"
-                strokeLinecap="butt"
-              />
-            )
-          })}
+          <path
+            d={path}
+            fill="none"
+            stroke={pipeColor}
+            strokeWidth="26"
+            strokeLinecap="butt"
+          />
           <circle cx={cx} cy={cy} r="15" fill={pipeColor} />
+          {wet && !leaking && (
+            <path
+              d={path}
+              className="flow"
+              fill="none"
+              stroke="#bdf0ff"
+              strokeWidth="7"
+              strokeLinecap="round"
+              strokeDasharray="6 12"
+              pathLength="100"
+            />
+          )}
+          {hidden && (
+            <path
+              d={path}
+              fill="none"
+              stroke="#0d0c12"
+              strokeWidth="26"
+              strokeDasharray={`${reveal! * 100} 100`}
+              pathLength="100"
+            />
+          )}
         </g>
       )}
       {isSource && (
@@ -79,6 +101,7 @@ export function Board() {
   const { level, tiles, status } = game
   const flow = computeFlow(game)
   const active = status === 'playing'
+  const progress = flowProgress(game, flow)
   const startRef = useRef<{ x: number; y: number; cell: number; handled: boolean } | null>(null)
 
   return (
@@ -123,6 +146,8 @@ export function Board() {
         const isSource = x === level.source.x && y === level.source.y
         const isDrain = x === level.drain.x && y === level.drain.y
         const leaking = flow.leakedAt.includes(i)
+        const wet = wetAt(game, flow, i)
+        const reveal = active && flowTravel(game, flow) > 0 ? progress : 1
         return (
           <button
             key={i}
@@ -134,14 +159,15 @@ export function Board() {
               (tile.rot === 0 ? '' : ` r${tile.rot}`)
             }
             aria-label={`cell ${x},${y}`}
-            data-wet={flow.wet[i] ? '1' : '0'}
+            data-wet={wet ? '1' : '0'}
           >
             <PipeCell
               tile={tile}
-              wet={flow.wet[i]}
+              wet={wet}
               leaking={leaking}
               isSource={isSource}
               isDrain={isDrain}
+              reveal={wet ? 1 : reveal}
             />
           </button>
         )
