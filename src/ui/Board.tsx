@@ -1,10 +1,11 @@
 import { useRef } from 'react'
 import {
+  branchPaths,
   computeFlow,
   connections,
   flowProgress,
   flowTravel,
-  pipePath,
+  isValveOpen,
   swipeSteps,
   wetAt,
   type Tile,
@@ -17,6 +18,8 @@ const COLORS: Record<string, string> = {
   drain: '#3a2a5a',
   straight: '#3b3450',
   elbow: '#3b3450',
+  tee: '#3b3450',
+  valve: '#2e4a3a',
 }
 
 export function PipeCell({
@@ -25,6 +28,7 @@ export function PipeCell({
   leaking,
   isSource,
   isDrain,
+  valveOpen,
   reveal,
 }: {
   tile: Tile
@@ -32,6 +36,7 @@ export function PipeCell({
   leaking: boolean
   isSource: boolean
   isDrain: boolean
+  valveOpen?: boolean
   reveal?: number
 }) {
   const cx = 50
@@ -39,7 +44,9 @@ export function PipeCell({
   const dirs = connections(tile)
   const fill = COLORS[tile.kind] ?? '#1c1a24'
   const pipeColor = wet ? (leaking ? '#ff5555' : '#4ab8ff') : '#8b8fa3'
-  const path = pipePath(tile)
+  const paths = branchPaths(tile)
+  const valveClosed = tile.kind === 'valve' && !valveOpen
+  const handleColor = valveClosed ? '#ff5555' : '#6ee7a0'
   const hidden = reveal !== undefined && reveal < 1
 
   return (
@@ -47,36 +54,64 @@ export function PipeCell({
       <rect x="2" y="2" width="96" height="96" rx="8" fill={fill} stroke="#0d0c12" strokeWidth="3" />
       {dirs.length > 0 && (
         <g>
-          <path
-            d={path}
-            fill="none"
-            stroke={pipeColor}
-            strokeWidth="26"
-            strokeLinecap="butt"
-          />
-          <circle cx={cx} cy={cy} r="15" fill={pipeColor} />
-          {wet && !leaking && (
+          {paths.map((d) => (
             <path
-              d={path}
-              className="flow"
+              key={d}
+              d={d}
               fill="none"
-              stroke="#bdf0ff"
-              strokeWidth="7"
-              strokeLinecap="round"
-              strokeDasharray="6 12"
-              pathLength="100"
+              stroke={pipeColor}
+              strokeWidth="24"
+              strokeLinecap="butt"
             />
+          ))}
+          <circle cx={cx} cy={cy} r="15" fill={pipeColor} />
+          {wet && !leaking && !valveClosed && (
+            <g>
+              {paths.map((d) => (
+                <path
+                  key={d}
+                  d={d}
+                  className="flow"
+                  fill="none"
+                  stroke="#bdf0ff"
+                  strokeWidth="7"
+                  strokeLinecap="round"
+                  strokeDasharray="6 12"
+                  pathLength="100"
+                />
+              ))}
+            </g>
           )}
           {hidden && (
-            <path
-              d={path}
-              fill="none"
-              stroke="#0d0c12"
-              strokeWidth="26"
-              strokeDasharray={`${reveal! * 100} 100`}
-              pathLength="100"
-            />
+            <g>
+              {paths.map((d) => (
+                <path
+                  key={d}
+                  d={d}
+                  fill="none"
+                  stroke="#0d0c12"
+                  strokeWidth="24"
+                  strokeDasharray={`${reveal! * 100} 100`}
+                  pathLength="100"
+                />
+              ))}
+            </g>
           )}
+        </g>
+      )}
+      {tile.kind === 'valve' && (
+        <g>
+          <rect
+            x="34"
+            y="42"
+            width="32"
+            height="16"
+            rx="4"
+            fill={valveClosed ? '#3a1f2a' : '#1f3a2c'}
+            stroke={handleColor}
+            strokeWidth="4"
+            transform={valveClosed ? 'rotate(90 50 50)' : undefined}
+          />
         </g>
       )}
       {isSource && (
@@ -97,7 +132,7 @@ export function PipeCell({
 
 export function Board() {
   const game = useGame((s) => s.game)
-  const rotate = useGame((s) => s.rotate)
+  const interact = useGame((s) => s.interact)
   const { level, tiles, status } = game
   const flow = computeFlow(game)
   const active = status === 'playing'
@@ -131,10 +166,10 @@ export function Board() {
         const x = start.cell % level.cols
         const y = Math.floor(start.cell / level.cols)
         if (Math.hypot(dx, dy) < 24) {
-          rotate(x, y)
+          interact(x, y)
           return
         }
-        rotate(x, y, swipeSteps(dx, dy))
+        interact(x, y, swipeSteps(dx, dy))
       }}
       onPointerCancel={() => {
         startRef.current = null
@@ -147,6 +182,7 @@ export function Board() {
         const isDrain = x === level.drain.x && y === level.drain.y
         const leaking = flow.leakedAt.includes(i)
         const wet = wetAt(game, flow, i)
+        const valveOpen = isValveOpen(game, i)
         const reveal = active && flowTravel(game, flow) > 0 ? progress : 1
         return (
           <button
@@ -155,7 +191,9 @@ export function Board() {
             data-cell={i}
             className={
               'cell' +
-              (fileHasPipe(tile) ? ' rotatable' : '') +
+              (!tile.fixed ? ' rotatable' : '') +
+              (tile.kind === 'valve' ? ' valve' : '') +
+              (tile.kind === 'valve' && !valveOpen ? ' closed' : '') +
               (tile.rot === 0 ? '' : ` r${tile.rot}`)
             }
             aria-label={`cell ${x},${y}`}
@@ -167,6 +205,7 @@ export function Board() {
               leaking={leaking}
               isSource={isSource}
               isDrain={isDrain}
+              valveOpen={valveOpen}
               reveal={wet ? 1 : reveal}
             />
           </button>
@@ -193,6 +232,4 @@ export function Board() {
   )
 }
 
-function fileHasPipe(tile: Tile): boolean {
-  return (tile.kind === 'straight' || tile.kind === 'elbow') && !tile.fixed
-}
+

@@ -3,6 +3,7 @@ import {
   LEVELS,
   TIME_LIMIT,
   createLevelState,
+  interactTileAt,
   rotateTileAt,
   tick,
   type GameState,
@@ -12,6 +13,7 @@ interface Store {
   game: GameState
   levelIndex: number
   rotate: (x: number, y: number, steps?: number) => void
+  interact: (x: number, y: number, steps?: number) => void
   advance: (dt: number) => void
   reset: () => void
   nextLevel: () => void
@@ -27,6 +29,8 @@ export const useGame = create<Store>((set, get) => ({
   game: start(0),
   levelIndex: 0,
   rotate: (x, y, steps = 1) => set({ game: rotateTileAt(get().game, x, y, steps) }),
+  interact: (x, y, steps = 1) =>
+    set({ game: interactTileAt(get().game, x, y, steps) }),
   advance: (dt) => set({ game: tick(get().game, dt) }),
   reset: () => set({ game: start(get().levelIndex) }),
   nextLevel: () => {
