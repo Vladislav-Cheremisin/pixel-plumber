@@ -33,6 +33,28 @@ describe('App', () => {
     expect(useGame.getState().game.tiles[3].rot).toBe((before + 3) % 4)
   })
 
+  it('toggles valve on tap without rotating it', () => {
+    render(<App />)
+    for (let i = 0; i < 4; i++) {
+      act(() => {
+        useGame.setState({
+          game: { ...useGame.getState().game, status: 'won' },
+        })
+      })
+      fireEvent.click(screen.getByText('Следующий уровень'))
+    }
+    const { game } = useGame.getState()
+    const valve = game.tiles.findIndex((t) => t.kind === 'valve')
+    const x = valve % game.level.cols
+    const y = Math.floor(valve / game.level.cols)
+    const cell = screen.getByLabelText(`cell ${x},${y}`)
+    fireEvent.pointerDown(cell, { clientX: 10, clientY: 10, pointerId: 1 })
+    fireEvent.pointerUp(cell, { clientX: 10, clientY: 10, pointerId: 1 })
+    const next = useGame.getState().game
+    expect(next.openValves[valve]).toBe(true)
+    expect(next.tiles[valve].rot).toBe(0)
+  })
+
   it('shows loss screen and restarts', () => {
     render(<App />)
     act(() => {

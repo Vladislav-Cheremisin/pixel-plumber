@@ -5,14 +5,18 @@ import {
   TIME_LIMIT,
   computeFlow,
   connections,
+  branchPaths,
   createLevelState,
   flowProgress,
   flowTravel,
+  interactTileAt,
+  isValveOpen,
   isWin,
   pipePath,
   rotateTileAt,
   swipeSteps,
   tick,
+  toggleValveAt,
   wetAt,
 } from './logic'
 
@@ -53,16 +57,33 @@ describe('level flow', () => {
         .map((t, i) => ({ t, i }))
         .filter(({ t }) => !t.fixed && t.kind !== 'empty')
         .map(({ i }) => i)
+      const valveIds = start.tiles
+        .map((t, i) => (t.kind === 'valve' ? i : -1))
+        .filter((i) => i >= 0)
       let solved = false
       const total = 4 ** rotatable.length
-      for (let mask = 0; mask < total && !solved; mask++) {
-        let state = start
-        rotatable.forEach((i, j) => {
-          const x = i % level.cols
-          const y = Math.floor(i / level.cols)
-          state = forceRot(state, x, y, (start.tiles[i].rot + ((mask >> (2 * j)) & 3)) % 4)
-        })
-        solved = isWin(state, computeFlow(state))
+      for (let vm = 0; vm < 1 << valveIds.length && !solved; vm++) {
+        for (let mask = 0; mask < total && !solved; mask++) {
+          let state: ReturnType<typeof createLevelState> = {
+            ...start,
+            openValves: { ...start.openValves },
+          }
+          valveIds.forEach((i, j) => {
+            state.openValves[i] = Boolean((vm >> j) & 1)
+          })
+          state = { ...state, moves: state.moves + 1 }
+          rotatable.forEach((i, j) => {
+            const x = i % level.cols
+            const y = Math.floor(i / level.cols)
+            state = forceRot(
+              state,
+              x,
+              y,
+              (start.tiles[i].rot + ((mask >> (2 * j)) & 3)) % 4,
+            )
+          })
+          solved = isWin(state, computeFlow(state))
+        }
       }
       expect(solved).toBe(true)
     }
@@ -165,5 +186,54 @@ describe('water flow animation', () => {
     expect(pipePath({ kind: 'straight', rot: 0, fixed: false })).toBe('M50 0L50 100')
     expect(pipePath({ kind: 'elbow', rot: 0, fixed: false })).toBe('M50 0Q50 50 100 50')
     expect(pipePath({ kind: 'empty', rot: 0, fixed: true })).toBe('')
+  })
+})
+
+describe('valves and branches', () => {
+  function level5() {
+    const level = LEVELS.find((l) => l.id === 5)!
+    return createLevelState(level, TIME_LIMIT)
+  }
+
+  it('blocks water while a valve is closed', () => {
+    const state = level5()
+    const valve = state.tiles.findIndex((t) => t.kind === 'valve')
+    expect(isValveOpen(state, valve)).toBe(false)
+    expect(computeFlow(state).reachedDrain).toBe(false)
+    expect(computeFlow(state).wet.filter(Boolean).length).toBe(3)
+    const opened = toggleValveAt(state, valve % state.level.cols, Math.floor(valve / state.level.cols))
+    expect(isValveOpen(opened, valve)).toBe(true)
+    expect(opened.moves).toBe(1)
+  })
+
+  it('water only passes an open valve', () => {
+    const state = level5()
+    const valve = state.tiles.findIndex((t) => t.kind === 'valve')
+    const x = valve % state.level.cols
+    const y = Math.floor(valve / state.level.cols)
+    const open = toggleValveAt(state, x, y)
+    const closedFlow = computeFlow(state)
+    const openFlow = computeFlow(open)
+    expect(closedFlow.wet[valve]).toBe(true)
+    expect(openFlow.wet[valve]).toBe(true)
+    expect(closedFlow.wet.filter(Boolean).length).toBe(3)
+    const closedAgain = toggleValveAt(open, x, y)
+    expect(isValveOpen(closedAgain, valve)).toBe(false)
+  })
+
+  it('tee connects three directions', () => {
+    expect(connections({ kind: 'tee', rot: 0, fixed: false })).toEqual(['N', 'E', 'S'])
+    expect(connections({ kind: 'tee', rot: 1, fixed: false })).toEqual(['E', 'S', 'W'])
+    expect(branchPaths({ kind: 'tee', rot: 0, fixed: false })).toHaveLength(2)
+  })
+
+  it('interact toggles valves instead of rotating them', () => {
+    const state = level5()
+    const valve = state.tiles.findIndex((t) => t.kind === 'valve')
+    const x = valve % state.level.cols
+    const y = Math.floor(valve / state.level.cols)
+    const toggled = interactTileAt(state, x, y)
+    expect(toggled.tiles[valve].rot).toBe(state.tiles[valve].rot)
+    expect(isValveOpen(toggled, valve)).toBe(true)
   })
 })
