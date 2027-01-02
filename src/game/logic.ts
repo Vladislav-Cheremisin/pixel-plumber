@@ -1,11 +1,20 @@
 export type Dir = 'N' | 'E' | 'S' | 'W'
-export type TileKind = 'source' | 'drain' | 'straight' | 'elbow' | 'empty'
+export type TileKind =
+  | 'source'
+  | 'drain'
+  | 'straight'
+  | 'elbow'
+  | 'tee'
+  | 'valve'
+  | 'empty'
 export type Status = 'playing' | 'won' | 'lost'
 
 export interface Tile {
   kind: TileKind
   rot: number
   fixed: boolean
+  /** Valves start open or closed. */
+  initialOpen?: boolean
 }
 
 export interface LevelDef {
@@ -27,6 +36,8 @@ export interface GameState {
   leaks: number
   moves: number
   startedAt: number
+  /** Per-tile valve open state (true = water may pass). */
+  openValves: Record<number, boolean>
 }
 
 export const SOURCE_ROT: Record<Dir, number> = { N: 2, E: 3, S: 0, W: 1 }
@@ -37,6 +48,10 @@ export function baseDirs(kind: TileKind): Dir[] {
       return ['N', 'S']
     case 'elbow':
       return ['N', 'E']
+    case 'tee':
+      return ['N', 'E', 'S']
+    case 'valve':
+      return ['N', 'S']
     case 'source':
     case 'drain':
       return ['S']
@@ -46,7 +61,7 @@ export function baseDirs(kind: TileKind): Dir[] {
 }
 
 const DIRS: Dir[] = ['N', 'E', 'S', 'W']
-const DELTA: Record<Dir, [number, number]> = {
+const DIR_DELTA: Record<Dir, [number, number]> = {
   N: [0, -1],
   E: [1, 0],
   S: [0, 1],
@@ -89,8 +104,32 @@ export function pipePath(tile: Tile): string {
   const [ax, ay] = EDGE[a]
   if (!b) return `M50 50L${ax} ${ay}`
   const [bx, by] = EDGE[b]
-  if (tile.kind === 'straight') return `M${ax} ${ay}L${bx} ${by}`
+  if (tile.kind === 'straight' || tile.kind === 'valve') {
+    return `M${ax} ${ay}L${bx} ${by}`
+  }
   return `M${ax} ${ay}Q50 50 ${bx} ${by}`
+}
+
+/** SVG path of every branch of a tile, including the extra arm of a tee. */
+export function branchPaths(tile: Tile): string[] {
+  const dirs = connections(tile)
+  if (dirs.length === 0) return []
+  if (dirs.length === 1) {
+    const [ax, ay] = EDGE[dirs[0]]
+    return [`M50 50L${ax} ${ay}`]
+  }
+  const [a, b] = dirs
+  const [ax, ay] = EDGE[a]
+  const [bx, by] = EDGE[b]
+  if (tile.kind === 'straight' || tile.kind === 'valve') {
+    return [`M${ax} ${ay}L${bx} ${by}`]
+  }
+  const paths = [`M${ax} ${ay}Q50 50 ${bx} ${by}`]
+  for (const d of dirs.slice(2)) {
+    const [dx, dy] = EDGE[d]
+    paths.push(`M50 50L${dx} ${dy}`)
+  }
+  return paths
 }
 
 export function hasConnection(tile: Tile, dir: Dir): boolean {
@@ -113,11 +152,57 @@ export function createLevelState(level: LevelDef, timeLimit: number): GameState 
     leaks: 0,
     moves: 0,
     startedAt: 0,
+    openValves: initialValveMap(level, tiles),
   }
 }
 
+function initialValveMap(level: LevelDef, tiles: Tile[]): Record<number, boolean> {
+  const openValves: Record<number, boolean> = {}
+  for (let y = 0; y < level.rows; y++) {
+    for (let x = 0; x < level.cols; x++) {
+      const i = idx(level, x, y)
+      if (tiles[i]?.kind === 'valve') {
+        openValves[i] = tiles[i].initialOpen !== false
+      }
+    }
+  }
+  return openValves
+}
+
 export function canRotate(tile: Tile): boolean {
-  return !tile.fixed && (tile.kind === 'straight' || tile.kind === 'elbow')
+  return (
+    !tile.fixed &&
+    (tile.kind === 'straight' ||
+      tile.kind === 'elbow' ||
+      tile.kind === 'tee' ||
+      tile.kind === 'valve')
+  )
+}
+
+export function isValveOpen(state: GameState, i: number): boolean {
+  return state.openValves[i] !== false
+}
+
+export function toggleValveAt(state: GameState, x: number, y: number): GameState {
+  if (state.status !== 'playing') return state
+  const i = idx(state.level, x, y)
+  const tile = state.tiles[i]
+  if (!tile || tile.kind !== 'valve') return state
+  const openValves = { ...state.openValves, [i]: !isValveOpen(state, i) }
+  return { ...state, openValves, moves: state.moves + 1 }
+}
+
+/** Rotates when the tile can turn, otherwise flips a valve. */
+export function interactTileAt(
+  state: GameState,
+  x: number,
+  y: number,
+  steps = 1,
+): GameState {
+  const i = idx(state.level, x, y)
+  const tile = state.tiles[i]
+  if (tile && tile.kind === 'valve') return toggleValveAt(state, x, y)
+  return rotateTileAt(state, x, y, steps)
 }
 
 export function rotateTileAt(
@@ -179,9 +264,11 @@ export function computeFlow(state: GameState): FlowResult {
       drainDistance = Math.min(drainDistance, distance[cur])
       continue
     }
+    if (tile.kind === 'valve' && !isValveOpen(state, cur)) continue
+    const dirs = connections(tile)
     let matched = 0
-    for (const d of connections(tile)) {
-      const [dx, dy] = DELTA[d]
+    for (const d of dirs) {
+      const [dx, dy] = DIR_DELTA[d]
       const nx = cx + dx
       const ny = cy + dy
       const inside = nx >= 0 && ny >= 0 && nx < level.cols && ny < level.rows
@@ -332,6 +419,26 @@ export const LEVELS: LevelDef[] = [
       '2,4': { kind: 'elbow', rot: 3, fixed: false },
       '3,4': { kind: 'straight', rot: 1, fixed: false },
       '4,4': { kind: 'drain', rot: SOURCE_ROT.W, fixed: true },
+    },
+  },
+  {
+    id: 5,
+    name: 'Вентиль и тройник',
+    cols: 4,
+    rows: 4,
+    source: { x: 0, y: 0 },
+    drain: { x: 3, y: 3 },
+    plumber: { x: 0, y: 3 },
+    tiles: {
+      '0,0': { kind: 'source', rot: SOURCE_ROT.S, fixed: true },
+      '0,1': { kind: 'straight', rot: 0, fixed: false },
+      '0,2': { kind: 'valve', rot: 0, fixed: true, initialOpen: false },
+      '0,3': { kind: 'elbow', rot: 1, fixed: false },
+      '1,3': { kind: 'tee', rot: 3, fixed: false },
+      '2,3': { kind: 'tee', rot: 3, fixed: false },
+      '3,3': { kind: 'drain', rot: SOURCE_ROT.W, fixed: true },
+      '1,2': { kind: 'elbow', rot: 1, fixed: false },
+      '2,2': { kind: 'elbow', rot: 2, fixed: false },
     },
   },
 ]
